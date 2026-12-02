@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- **fix: don't crash when the bridge is gone before a result is sent.**
+  `commandDelegate` is a weak property on `CDVPlugin`. When the host app's web
+  view and bridge are released while a StoreKit call is still running (for
+  example when iOS disconnects a background UIScene during `load()`), the next
+  `commandDelegate.send` hit nil and crashed with EXC_BREAKPOINT. All
+  `send`/`evalJs` calls now use optional chaining, so the result is dropped when
+  there is no bridge left to receive it.
+- **fix: read `canMakePayments` off the main thread.**
+  `AppStore.canMakePayments` blocks on an XPC call to storekitd, and Cordova
+  calls plugin methods on the main thread, so a slow answer froze the UI for
+  seconds (reported as an App Hang). It now runs on a background queue.
+
 - **feat: `redeemCode` — result-based offer code redemption on iOS 27+.** Uses
   `AppStore.presentOfferCodeRedeemSheet(from:options:)` (works on macCatalyst too,
   unlike the old `(in:)` path). The redeemed transaction is ingested exactly like

@@ -65,30 +65,36 @@ import StoreKit
     @objc func setup(_ command: CDVInvokedUrlCommand) {
         isInitialized = true
         let result = CDVPluginResult(status: CDVCommandStatus.ok)
-        commandDelegate.send(result, callbackId: command.callbackId)
+        commandDelegate?.send(result, callbackId: command.callbackId)
     }
 
     @objc func debug(_ command: CDVInvokedUrlCommand) {
         debugEnabled = true
         let result = CDVPluginResult(status: CDVCommandStatus.ok)
-        commandDelegate.send(result, callbackId: command.callbackId)
+        commandDelegate?.send(result, callbackId: command.callbackId)
     }
 
     @objc func autoFinish(_ command: CDVInvokedUrlCommand) {
         // No-op for now — SK2 transaction finishing is handled explicitly by the JS bridge.
         let result = CDVPluginResult(status: CDVCommandStatus.ok)
-        commandDelegate.send(result, callbackId: command.callbackId)
+        commandDelegate?.send(result, callbackId: command.callbackId)
     }
 
     @objc func canMakePayments(_ command: CDVInvokedUrlCommand) {
-        // AppStore.canMakePayments is synchronous in StoreKit 2
-        if AppStore.canMakePayments {
-            let result = CDVPluginResult(status: CDVCommandStatus.ok)
-            commandDelegate.send(result, callbackId: command.callbackId)
-        } else {
-            let result = CDVPluginResult(status: CDVCommandStatus.error,
-                messageAs: "Device is not allowed to make payments")
-            commandDelegate.send(result, callbackId: command.callbackId)
+        // AppStore.canMakePayments is synchronous in StoreKit 2 and blocks on
+        // an XPC round trip to storekitd, which can take seconds. Cordova
+        // calls plugin methods on the main thread, so read it on a background
+        // queue to keep the UI responsive. sendPluginResult hops back to the
+        // main queue on its own.
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let result: CDVPluginResult
+            if AppStore.canMakePayments {
+                result = CDVPluginResult(status: CDVCommandStatus.ok)
+            } else {
+                result = CDVPluginResult(status: CDVCommandStatus.error,
+                    messageAs: "Device is not allowed to make payments")
+            }
+            self?.commandDelegate?.send(result, callbackId: command.callbackId)
         }
     }
 
@@ -98,7 +104,7 @@ import StoreKit
         guard let productIds = command.arguments[0] as? [String] else {
             let result = CDVPluginResult(status: CDVCommandStatus.error,
                 messageAs: "Invalid product IDs")
-            commandDelegate.send(result, callbackId: command.callbackId)
+            commandDelegate?.send(result, callbackId: command.callbackId)
             return
         }
 
@@ -123,11 +129,11 @@ import StoreKit
                 let response: [Any] = [validProducts, invalidIds]
                 let result = CDVPluginResult(status: CDVCommandStatus.ok,
                     messageAs: response)
-                self.commandDelegate.send(result, callbackId: command.callbackId)
+                self.commandDelegate?.send(result, callbackId: command.callbackId)
             } catch {
                 let result = CDVPluginResult(status: CDVCommandStatus.error,
                     messageAs: error.localizedDescription)
-                self.commandDelegate.send(result, callbackId: command.callbackId)
+                self.commandDelegate?.send(result, callbackId: command.callbackId)
             }
         }
     }
@@ -181,7 +187,7 @@ import StoreKit
         guard let productId = command.arguments[0] as? String else {
             let result = CDVPluginResult(status: CDVCommandStatus.error,
                 messageAs: "Missing product ID")
-            commandDelegate.send(result, callbackId: command.callbackId)
+            commandDelegate?.send(result, callbackId: command.callbackId)
             return
         }
 
@@ -192,7 +198,7 @@ import StoreKit
         guard let product = products[productId] else {
             let result = CDVPluginResult(status: CDVCommandStatus.error,
                 messageAs: "Product not loaded: \(productId)")
-            commandDelegate.send(result, callbackId: command.callbackId)
+            commandDelegate?.send(result, callbackId: command.callbackId)
             return
         }
 
@@ -257,26 +263,26 @@ import StoreKit
                             errorCode: 6777010, message: "Transaction verification failed")
                     }
                     let result = CDVPluginResult(status: CDVCommandStatus.ok)
-                    self.commandDelegate.send(result, callbackId: command.callbackId)
+                    self.commandDelegate?.send(result, callbackId: command.callbackId)
 
                 case .pending:
                     log("purchase: pending for \(productId)")
                     self.emitSimpleUpdate(productId: productId, state: "PaymentTransactionStateDeferred")
                     let result = CDVPluginResult(status: CDVCommandStatus.ok)
-                    self.commandDelegate.send(result, callbackId: command.callbackId)
+                    self.commandDelegate?.send(result, callbackId: command.callbackId)
 
                 case .userCancelled:
                     log("purchase: userCancelled for \(productId)")
                     self.emitPurchaseFailed(productId: productId,
                         errorCode: 6777006, message: "Payment cancelled")
                     let result = CDVPluginResult(status: CDVCommandStatus.ok)
-                    self.commandDelegate.send(result, callbackId: command.callbackId)
+                    self.commandDelegate?.send(result, callbackId: command.callbackId)
 
                 @unknown default:
                     log("purchase: unknown result for \(productId)")
                     let result = CDVPluginResult(status: CDVCommandStatus.error,
                         messageAs: "Unknown purchase result")
-                    self.commandDelegate.send(result, callbackId: command.callbackId)
+                    self.commandDelegate?.send(result, callbackId: command.callbackId)
                 }
             } catch {
                 log("purchase: error for \(productId): \(error.localizedDescription)")
@@ -284,7 +290,7 @@ import StoreKit
                     errorCode: 6777010, message: error.localizedDescription)
                 let result = CDVPluginResult(status: CDVCommandStatus.error,
                     messageAs: error.localizedDescription)
-                self.commandDelegate.send(result, callbackId: command.callbackId)
+                self.commandDelegate?.send(result, callbackId: command.callbackId)
             }
         }
     }
@@ -295,7 +301,7 @@ import StoreKit
         guard let transactionId = command.arguments[0] as? String else {
             let result = CDVPluginResult(status: CDVCommandStatus.error,
                 messageAs: "Missing transaction ID")
-            commandDelegate.send(result, callbackId: command.callbackId)
+            commandDelegate?.send(result, callbackId: command.callbackId)
             return
         }
 
@@ -306,12 +312,12 @@ import StoreKit
                 log("finishTransaction: finished id=\(transactionId)")
                 self.unfinishedTransactions.removeValue(forKey: transactionId)
                 let result = CDVPluginResult(status: CDVCommandStatus.ok)
-                self.commandDelegate.send(result, callbackId: command.callbackId)
+                self.commandDelegate?.send(result, callbackId: command.callbackId)
             }
         } else {
             let result = CDVPluginResult(status: CDVCommandStatus.error,
                 messageAs: "Cannot finish transaction [#CdvPurchase:100]")
-            commandDelegate.send(result, callbackId: command.callbackId)
+            commandDelegate?.send(result, callbackId: command.callbackId)
         }
     }
 
@@ -333,7 +339,7 @@ import StoreKit
         let numericVersion = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
         let response: [Any] = ["", bundleId, version, Int(numericVersion) ?? 0, ""]
         let result = CDVPluginResult(status: CDVCommandStatus.ok, messageAs: response)
-        commandDelegate.send(result, callbackId: command.callbackId)
+        commandDelegate?.send(result, callbackId: command.callbackId)
     }
 
     @objc func appStoreRefreshReceipt(_ command: CDVInvokedUrlCommand) {
@@ -343,7 +349,7 @@ import StoreKit
         let numericVersion = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0"
         let response: [Any] = ["", bundleId, version, Int(numericVersion) ?? 0, ""]
         let result = CDVPluginResult(status: CDVCommandStatus.ok, messageAs: response)
-        commandDelegate.send(result, callbackId: command.callbackId)
+        commandDelegate?.send(result, callbackId: command.callbackId)
     }
 
     // MARK: - Process Pending Transactions
@@ -371,7 +377,7 @@ import StoreKit
             await self.loadCurrentEntitlements(skipProcessed: true)
             self.evalJs("window.storekit2.lastTransactionUpdated()")
             let result = CDVPluginResult(status: CDVCommandStatus.ok)
-            self.commandDelegate.send(result, callbackId: command.callbackId)
+            self.commandDelegate?.send(result, callbackId: command.callbackId)
         }
     }
 
@@ -384,12 +390,12 @@ import StoreKit
                 log("getStorefront: \(countryCode)")
                 let result = CDVPluginResult(status: CDVCommandStatus.ok,
                     messageAs: countryCode)
-                self.commandDelegate.send(result, callbackId: command.callbackId)
+                self.commandDelegate?.send(result, callbackId: command.callbackId)
             } else {
                 log("getStorefront: storefront not available")
                 let result = CDVPluginResult(status: CDVCommandStatus.error,
                     messageAs: "Storefront not available")
-                self.commandDelegate.send(result, callbackId: command.callbackId)
+                self.commandDelegate?.send(result, callbackId: command.callbackId)
             }
         }
     }
@@ -402,13 +408,13 @@ import StoreKit
                 try? await AppStore.showManageSubscriptions(in: scene)
             }
             let result = CDVPluginResult(status: CDVCommandStatus.ok)
-            self.commandDelegate.send(result, callbackId: command.callbackId)
+            self.commandDelegate?.send(result, callbackId: command.callbackId)
         }
     }
 
     @objc func manageBilling(_ command: CDVInvokedUrlCommand) {
         let result = CDVPluginResult(status: CDVCommandStatus.ok)
-        commandDelegate.send(result, callbackId: command.callbackId)
+        commandDelegate?.send(result, callbackId: command.callbackId)
     }
 
     @objc func presentCodeRedemptionSheet(_ command: CDVInvokedUrlCommand) {
@@ -420,11 +426,11 @@ import StoreKit
                 }
             }
             let result = CDVPluginResult(status: CDVCommandStatus.ok)
-            self.commandDelegate.send(result, callbackId: command.callbackId)
+            self.commandDelegate?.send(result, callbackId: command.callbackId)
         }
         #else
         let result = CDVPluginResult(status: CDVCommandStatus.ok)
-        commandDelegate.send(result, callbackId: command.callbackId)
+        commandDelegate?.send(result, callbackId: command.callbackId)
         #endif
     }
 
@@ -466,7 +472,7 @@ import StoreKit
                         // prevent duplicate delivery via Transaction.updates, then emit.
                         self.processedTransactionIds.insert(transaction.id)
                         await self.emitTransactionUpdate(transaction, state: "PaymentTransactionStatePurchased", jwsRepresentation: result.jwsRepresentation)
-                        self.commandDelegate.send(CDVPluginResult(status: CDVCommandStatus.ok), callbackId: command.callbackId)
+                        self.commandDelegate?.send(CDVPluginResult(status: CDVCommandStatus.ok), callbackId: command.callbackId)
                     case .unverified(let transaction, let error):
                         self.log("redeemCode: REJECTED unverified id=\(transaction.id) product=\(transaction.productID) error=\(error)")
                         self.sendRedeemResult(command, error: (6777010, "unverified(\(error))"))
@@ -478,11 +484,11 @@ import StoreKit
                 }
             } else {
                 await self.presentRedeemSheetFireAndForget()
-                self.commandDelegate.send(CDVPluginResult(status: CDVCommandStatus.ok), callbackId: command.callbackId)
+                self.commandDelegate?.send(CDVPluginResult(status: CDVCommandStatus.ok), callbackId: command.callbackId)
             }
             #else
             await self.presentRedeemSheetFireAndForget()
-            self.commandDelegate.send(CDVPluginResult(status: CDVCommandStatus.ok), callbackId: command.callbackId)
+            self.commandDelegate?.send(CDVPluginResult(status: CDVCommandStatus.ok), callbackId: command.callbackId)
             #endif
         }
     }
@@ -510,7 +516,7 @@ import StoreKit
         } else {
             result = CDVPluginResult(status: CDVCommandStatus.ok)
         }
-        commandDelegate.send(result, callbackId: command.callbackId)
+        commandDelegate?.send(result, callbackId: command.callbackId)
     }
 
     #if compiler(>=6.4)
@@ -719,7 +725,7 @@ import StoreKit
 
     private func evalJs(_ js: String) {
         DispatchQueue.main.async {
-            self.commandDelegate.evalJs(js)
+            self.commandDelegate?.evalJs(js)
         }
     }
 }
