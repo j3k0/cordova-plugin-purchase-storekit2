@@ -1,7 +1,13 @@
 # Changelog
 
-## Unreleased
+## 1.2.0
 
+Requires `cordova-plugin-purchase` 13.21.0 or later for `store.redeemCode()`. Older
+versions of the main plugin keep working, and don't use the new method.
+
+- **fix: `CdvPurchaseStoreKit2.version` reports the plugin's version.** Versions 1.0.4
+  to 1.1.0 still said `1.0.3`. The main plugin reads the version from Cordova's plugin
+  metadata, not from this marker.
 - **feat: `redeemCode` — result-based offer code redemption on iOS 27+.** Uses
   `AppStore.presentOfferCodeRedeemSheet(from:options:)` (works on macCatalyst too,
   unlike the old `(in:)` path). The redeemed transaction is ingested exactly like

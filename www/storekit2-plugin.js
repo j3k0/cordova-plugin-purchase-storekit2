@@ -1,4 +1,4 @@
 module.exports = {
-  version: "1.0.3",
+  version: "1.2.0",
   installed: true,
 }
